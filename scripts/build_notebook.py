@@ -43,7 +43,7 @@ md("## 0. Clone the audit branch and verify embedded source provenance")
 code("""
 import pathlib, subprocess, sys
 REPO = pathlib.Path('/content/cs260d-pruning-coreset')
-BRANCH = 'fix/experiment-audit'
+BRANCH = 'weight-ablation'
 if not REPO.exists():
     subprocess.run(['git', 'clone', '--branch', BRANCH, '--single-branch',
                     'https://github.com/liuyihao4fun/cs260d-pruning-coreset.git', str(REPO)], check=True)
@@ -145,7 +145,38 @@ code("""
 !python -m src.run_grid --ckpt "{CKPT}" --data_root "{DATA}" --results "{RESULTS}" \\
     --sparsities 0.9 0.95 0.98 --methods full --seeds 0 1 2 --epochs 3
 """)
-md("## 9. Plot only the selected audit journal into a fresh output directory")
+md("""
+## 9. Weight ablation: do the cluster-size weights cause the collapses?
+
+CRAIG / damage_fl runs often collapse at 30-50% sparsity (one-shot) and after re-selection,
+always with very skewed coreset weights. These runs change only the weights:
+
+* **A. Uniform weights** (`--no_weights`): CRAIG's own subset, every weight 1. 36 + 6 runs.
+* **B. `random_cw`**: exactly the Random subset, weighted by CRAIG's cluster-size rule. 18 runs.
+  If this collapses while plain Random does not, the weights alone are enough to cause it.
+* **C. Weight cap** (`--weight_cap c`): weights limited to c x the mean, c in none / 100 / 20 / 5,
+  at 30% sparsity and 10% data. 24 runs, including an uncapped baseline from the same session.
+
+About 84 runs, roughly 1 h 45 min on an L4 (longer on a T4). Results go to their own journal.
+Set RUN_WEIGHT_ABLATION = True to run; reruns skip completed runs.
+""")
+code("""
+RUN_WEIGHT_ABLATION = False   # set True to run sections A-C
+ABL = f'{WORK}/results_audit_ablation_{NAME}.jsonl'
+COMMON = f'--ckpt "{CKPT}" --data_root "{DATA}" --results "{ABL}" --seeds 0 1 2 --epochs 30'
+if RUN_WEIGHT_ABLATION:
+    # A. uniform weights: one-shot at 30/50%, and re-selection at 95% / 20%
+    !python -m src.run_grid {COMMON} --sparsities 0.3 0.5 --methods craig damage_fl --fracs 0.05 0.1 0.2 --no_weights
+    !python -m src.run_grid {COMMON} --sparsities 0.95 --methods craig damage_fl --fracs 0.2 --reselect_every 5 --no_weights
+    # B. Random subset with CRAIG cluster-size weights
+    !python -m src.run_grid {COMMON} --sparsities 0.3 0.5 --methods random_cw --fracs 0.05 0.1 0.2
+    # C. dose-response: no cap (0), then caps 100 / 20 / 5
+    for cap in [0, 100, 20, 5]:
+        !python -m src.run_grid {COMMON} --sparsities 0.3 --methods craig damage_fl --fracs 0.1 --weight_cap {cap}
+else:
+    print('Weight ablation skipped; set RUN_WEIGHT_ABLATION = True to run it.')
+""")
+md("## 10. Plot only the selected audit journal into a fresh output directory")
 code("""
 import datetime
 OUT = f"{WORK}/audit_figures_{NAME}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -159,6 +190,7 @@ else:
 for cell in cells:
     text = ''.join(cell['source'])
     if (cell['cell_type'] == 'code' and not text.startswith('%%writefile ')
+            and 'RUN_WEIGHT_ABLATION' not in text   # has its own opt-in flag
             and ('src.run_grid' in text or 'for sp, m, fr, sd in' in text)):
         if 'RUN_LARGE_GRIDS = False' in text:
             text = text.replace('RUN_LARGE_GRIDS = False  # explicitly opt in; do not run all historical experiments for phase 1\n', '')
@@ -171,12 +203,35 @@ nb = {"cells": cells,
                    "kernelspec": {"name": "python3", "display_name": "Python 3"},
                    "language_info": {"name": "python"}},
       "nbformat": 4, "nbformat_minor": 0}
+def offline_notebook():
+    """The same notebook without section 0 (git clone + source check).
+
+    Use it to run code that is not on GitHub yet: section 2 still writes every
+    src/ file from this notebook onto the Colab machine. Results then record no
+    git commit (metadata.git is null); source_sha256 still identifies the code.
+    """
+    def is_clone_cell(cell):
+        text = ''.join(cell['source'])
+        return (text.startswith('## 0.') or "'git', 'clone'" in text
+                or 'EXPECTED_SOURCE_SHA256' in text)
+    kept = [c for c in cells if not is_clone_cell(c)]
+    note = {"cell_type": "markdown", "metadata": {}, "source": [
+        "**Offline version** (generated with `--offline`): no GitHub clone. "
+        "The code comes only from the `%%writefile` cells in section 2. "
+        "Regenerate it after any change under `src/`.\n"]}
+    return {**nb, "cells": [kept[0], note] + kept[1:]}
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--check', action='store_true', help='verify without writing')
-    p.add_argument('--out', type=pathlib.Path, default=ROOT / 'notebooks' / 'colab_run.ipynb')
+    p.add_argument('--offline', action='store_true',
+                   help='drop the git clone/source check (for code not pushed yet)')
+    p.add_argument('--out', type=pathlib.Path, default=None)
     a = p.parse_args()
-    rendered = json.dumps(nb, indent=1)
+    if a.out is None:
+        a.out = ROOT / 'notebooks' / ('colab_run_offline.ipynb' if a.offline else 'colab_run.ipynb')
+    rendered = json.dumps(offline_notebook() if a.offline else nb, indent=1)
     if a.check:
         if not a.out.exists() or a.out.read_text() != rendered:
             raise SystemExit('Notebook is stale; run python scripts/build_notebook.py')

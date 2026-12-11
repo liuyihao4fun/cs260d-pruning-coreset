@@ -56,7 +56,7 @@ def main():
     print(f"{len(configs)} runs in this shard, {len(configs) - len(todo)} already done, {len(todo)} to go")
     if grid_args.dry_run:
         for a, key in todo:
-            print(f"  {key} sp={a.sparsity} method={a.method} frac={a.frac} epochs={a.epochs} seed={a.seed} rs={a.reselect_every} uniform={a.no_weights}")
+            print(f"  {key} sp={a.sparsity} method={a.method} frac={a.frac} epochs={a.epochs} seed={a.seed} rs={a.reselect_every} uniform={a.no_weights} cap={a.weight_cap}")
         return
 
     if not todo:

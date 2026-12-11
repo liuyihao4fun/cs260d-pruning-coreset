@@ -20,7 +20,7 @@ import torch.nn.functional as F
 from .data import GpuLoader, NUM_CLASSES, load_cifar
 from .models import resnet18
 from .prune import global_magnitude_prune, measure_sparsity
-from .selection import METHODS, NEEDS_DENSE, SelectionContext, select
+from .selection import METHODS, NEEDS_DENSE, SelectionContext, cap_weights, select
 from .audit import (SCHEMA_VERSION, completed_keys, experiment_identity, full_config,
                     git_metadata, identity_key, load_jsonl, run_key, utc_now)
 from .utils import (append_jsonl, autocast, evaluate, get_device, per_sample_outputs,
@@ -44,6 +44,8 @@ def build_parser():
     p.add_argument("--reselect_every", type=int, default=0,
                    help="re-run selection every R epochs with the current model (0 = select once)")
     p.add_argument("--no_weights", action="store_true", help="ignore CRAIG-style per-sample weights")
+    p.add_argument("--weight_cap", type=float, default=0.0,
+                   help="cap per-sample weights at this multiple of the mean (>= 1; 0 = no cap)")
     p.add_argument("--damage_alpha", type=float, default=1.0, help="alpha for damage_fl")
     p.add_argument("--results", default="results/results.jsonl")
     p.add_argument("--tag", default="", help="free-form label stored with the result")
@@ -66,7 +68,9 @@ def weight_stats(w, probs, y, epoch):
     top = w.sort(descending=True).values
     k1 = max(1, len(w) // 100)
     s = {"epoch": epoch, "w_max_over_mean": round(float(w.max() / w.mean()), 1),
-         "w_top1pct_share": round(float(top[:k1].sum() / w.sum()), 3)}
+         "w_top1pct_share": round(float(top[:k1].sum() / w.sum()), 3),
+         # Kish effective sample size as a fraction of the subset: 1 = uniform weights
+         "w_ess_frac": round(float(w.sum() ** 2 / (len(w) * (w ** 2).sum())), 4)}
     if probs is not None:
         s["train_acc_before_select"] = round(float((probs.argmax(1) == y).float().mean()) * 100, 2)
     return s
@@ -93,6 +97,8 @@ def make_subset(a, model, data, dense_loss, device, timings, epoch=0):
         idx, w = select(a.method, ctx, a.frac)
         if a.no_weights:
             w = torch.ones_like(w)
+        if getattr(a, "weight_cap", 0.0):
+            w = cap_weights(w, a.weight_cap)
     return idx, w, weight_stats(w, probs, y_tr, epoch)
 
 

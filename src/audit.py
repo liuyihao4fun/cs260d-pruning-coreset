@@ -17,7 +17,10 @@ PROTOCOL = "experiment-audit-v2"
 IDENTITY_FIELDS = (
     "dataset", "sparsity", "method", "frac", "epochs", "lr", "batch_size", "wd",
     "seed", "reselect_every", "no_weights", "damage_alpha", "limit_train", "tag",
+    "weight_cap",
 )
+# Fields added after the first v2 runs; configs without them used this value.
+IDENTITY_DEFAULTS = {"weight_cap": 0.0}
 TRAINING_FILES = (
     "audit.py", "data.py", "finetune.py", "models.py", "prune.py", "utils.py",
     "selection/__init__.py", "selection/random_sel.py", "selection/score_based.py",
@@ -54,7 +57,8 @@ def identity_key(identity):
 
 
 def experiment_identity(a, checkpoint_sha256=None, source_hash=None):
-    identity = {name: getattr(a, name) for name in IDENTITY_FIELDS}
+    identity = {name: getattr(a, name) if name not in IDENTITY_DEFAULTS
+                else getattr(a, name, IDENTITY_DEFAULTS[name]) for name in IDENTITY_FIELDS}
     if a.method == "full":
         identity["frac"] = 1.0
     identity.update(

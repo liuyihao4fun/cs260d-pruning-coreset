@@ -34,7 +34,8 @@ class AuditTests(unittest.TestCase):
         old = run_key(self.a)
         changes = dict(lr=.02, batch_size=64, wd=0., reselect_every=5, no_weights=True,
                        damage_alpha=2., limit_train=2000, dataset='cifar100', sparsity=.98,
-                       method='random', frac=.1, epochs=15, seed=1, tag='repeat')
+                       method='random', frac=.1, epochs=15, seed=1, tag='repeat',
+                       weight_cap=20.)
         for field, value in changes.items():
             with self.subTest(field=field):
                 b = argparse.Namespace(**vars(self.a))
