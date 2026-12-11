@@ -22,7 +22,7 @@ while alpha > 0 keeps every sample represented (alpha -> inf recovers CRAIG).
 import torch
 import torch.nn.functional as F
 
-from .random_sel import per_class_budget
+from .random_sel import per_class_budget, select_random
 from .score_based import damage_scores
 
 
@@ -87,3 +87,31 @@ def select_damage_fl(ctx, frac):
     d = damage_scores(ctx)
     w = ctx.damage_alpha + d / d.mean().clamp(min=1e-8)
     return _fl_select(ctx, frac, point_weights=w)
+
+
+def select_random_cw(ctx, frac):
+    """Ablation control: the class-balanced Random subset, weighted like CRAIG.
+
+    The subset is exactly select_random's (same generator draws), so any difference
+    from `random` comes from the weights alone. Each weight is the number of same-class
+    samples whose gradient proxy is closest to that pick (the same cluster-size rule,
+    similarity and clamp(min=1) that CRAIG uses for its own picks).
+    """
+    idx, _ = select_random(ctx, frac)
+    onehot = F.one_hot(ctx.y, ctx.num_classes).float()
+    err = ctx.probs.float() - onehot
+    position = torch.full((len(ctx.y),), -1, dtype=torch.long, device=ctx.y.device)
+    weights = torch.empty(len(idx), device=idx.device)
+    for c in range(ctx.num_classes):
+        cls_idx = (ctx.y == c).nonzero(as_tuple=True)[0]
+        picked = (ctx.y[idx] == c).nonzero(as_tuple=True)[0]   # positions within idx
+        if len(picked) == 0:
+            continue
+        position[cls_idx] = torch.arange(len(cls_idx), device=cls_idx.device)
+        cols = position[idx[picked]]                            # columns within this class
+        dist = _grad_distances(err[cls_idx], ctx.feats[cls_idx].float())
+        sim = dist.max() - dist
+        assign = sim[:, cols].argmax(1)
+        gamma = torch.bincount(assign, minlength=len(cols)).float()
+        weights[picked] = gamma.clamp(min=1)
+    return idx, weights
