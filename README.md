@@ -27,7 +27,7 @@ Pipeline: dense ResNet-18 (CIFAR-10, 93.67%) → global magnitude pruning (accur
 | `damage_topk` | samples whose loss increased most due to pruning |
 | `damage_fl` | **ours**: CRAIG objective where each sample's coverage is weighted by `alpha + damage_i / mean(damage)` |
 
-## Experiments (439 runs)
+## Experiments (466 runs)
 
 | part | grid | runs |
 |---|---|---|
@@ -37,7 +37,7 @@ Pipeline: dense ResNet-18 (CIFAR-10, 93.67%) → global magnitude pruning (accur
 | Weight diagnostics (extra) | 4 re-selection runs that log how skewed the CRAIG weights are at each selection | 4 |
 | Equal compute (extra) | full data for 6 / 3 epochs (same SGD steps as a 20% / 10% subset for 30 epochs), 3 sparsities, 3 seeds | 18 |
 | Cost (extra) | 95% sparsity, 20% data: random, craig, damage_fl, random re-selected, full data 6 ep; 3 seeds, one T4 session, separate scoring / selection / training timers | 15 |
-| Moderate sparsity (extra) | sparsity {30, 50, 70}% × {random, craig, damage_fl} × {5, 10, 20}%, 3 seeds, 30 epochs, one-shot, one L4 session | 81 |
+| Moderate sparsity (extra) | sparsity {30, 50, 70, 80}% × {random, craig, damage_fl} × {5, 10, 20}%, 3 seeds, 30 epochs, one-shot; 30–70% in one L4 session, 80% in one T4 session | 108 |
 
 Fine-tuning: SGD (lr 0.01, momentum 0.9, wd 5e-4), batch 128, cosine schedule, random crop + flip.
 Full-data runs use the same number of epochs, i.e. about 5× more steps than the 20% subsets.
@@ -77,12 +77,14 @@ Test accuracy (%) with 20% of the data, 30 epochs, mean of 3 seeds:
   selection to a 121 s fine-tune (+32–37%); damage_fl buys +0.39 points over random for it. For the same
   ~2,370 steps and about the same time as one-shot random, full data for 6 epochs and random re-selection are
   1.4 and 1.2 points better ([cost_95_20.csv](results/cost_95_20.csv), [figure](results/cost_vs_acc.png)).
-- **Moderate sparsity (extra, one L4):** with lighter pruning (30 / 50 / 70%; accuracy right after pruning
-  93.71 / 93.47 / 86.31) random stays at 91.6–93.4 in every setting, but CRAIG and damage_fl often collapse
+- **Moderate sparsity (extra; 30–70% on one L4, 80% on one T4):** with lighter pruning (30 / 50 / 70 / 80%; accuracy right after pruning
+  93.71 / 93.47 / 86.31 / 36.33) random stays at 91.6–93.4 in every setting, but CRAIG and damage_fl often collapse
   to 25–50% at 30% and 50% sparsity (in 11 of 12 settings at least one seed ends below 50%); at 70% they tie
-  random with 5% data and trail it by up to 7 points with 10–20%. The pruned model already fits 99.9% of the training set, so most gradients are near
+  random with 5% data and trail it by up to 7 points with 10–20%; at 80% all three are within 0.3 points
+  (92.6–93.5) and no run drops below 89% at any epoch. The pruned model already fits 99.9% of the training set, so most gradients are near
   zero and a few representatives absorb whole clusters: the largest coreset weight is 94–254× the mean and the
-  top 1% of selected samples carry 45–67% of the total weight (20–36% at 70% sparsity). The selected subset
+  top 1% of selected samples carry 45–67% of the total weight (20–36% at 70% sparsity). At 80% the pruned model
+  fits only 37.8% of the training set and the largest weight is 8–23× the mean (top 1%: 5–11%). The selected subset
   is the same for all three seeds, so whether a run collapses depends on training randomness. Weight skew is
   strongly associated with collapse but not proven to cause it; a uniform-weight run would test this
   ([moderate_summary.csv](results/moderate_summary.csv), [moderate_runs.csv](results/moderate_runs.csv),
@@ -145,7 +147,7 @@ scripts/
   build_notebook.py   regenerates the Colab notebook from src/
   plot_reselect.py    re-selection figures and summary
   cost_analysis.py    cost table and accuracy-vs-cost figure from an audit journal
-  moderate_analysis.py  moderate-sparsity tables and figure from an audit journal
+  moderate_analysis.py  moderate-sparsity tables and figure from one or more audit journals
 notebooks/colab_run.ipynb   Colab launcher
 results/
   all_runs.csv, summary_all.csv        main + training-budget runs (per seed / mean ± std)
@@ -157,8 +159,9 @@ results/
   raw/results_diag.jsonl               raw record of the 4 weight-diagnostic runs
   cost_95_20.csv, cost_vs_acc.png      cost experiment (mean ± std over 3 seeds)
   raw/results_audit_t4_cost95_20.jsonl raw audit journal of the 15 cost runs
-  moderate_runs.csv, moderate_summary.csv, moderate_acc.png   moderate-sparsity experiment (30/50/70%)
-  raw/results_audit_moderate.jsonl     raw audit journal of the 81 moderate-sparsity runs
+  moderate_runs.csv, moderate_summary.csv, moderate_acc.png   moderate-sparsity experiment (30/50/70/80%)
+  raw/results_audit_moderate.jsonl     raw audit journal of the 81 runs at 30 / 50 / 70% (L4)
+  raw/results_audit_moderate80_t4.jsonl  raw audit journal of the 27 runs at 80% (T4)
 ```
 
 The CSVs are exports of the raw per-run JSON lines in `results/raw/` (one record per run, with full accuracy curves).

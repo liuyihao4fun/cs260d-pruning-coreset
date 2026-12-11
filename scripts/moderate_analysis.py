@@ -1,6 +1,7 @@
-"""Tables and figure for the moderate-sparsity experiment (30 / 50 / 70%).
+"""Tables and figure for the moderate-sparsity experiment (30 / 50 / 70 / 80%).
 
-    python scripts/moderate_analysis.py results/raw/results_audit_moderate.jsonl
+    python scripts/moderate_analysis.py results/raw/results_audit_moderate.jsonl \
+        results/raw/results_audit_moderate80_t4.jsonl
 
 Reads only completed v2 records and writes to results/:
   moderate_runs.csv     one row per run: accuracy before / after fine-tuning, lowest test accuracy
@@ -25,11 +26,11 @@ COLORS = {"random": "#777777", "craig": "#d08a1c", "damage_fl": "#1f5fa8"}
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("journal")
+    p.add_argument("journals", nargs="+")
     p.add_argument("--out", default="results")
     a = p.parse_args()
 
-    recs = [r for r in load_jsonl(a.journal) if r.get("status") == "completed" and r.get("schema_version") == 2]
+    recs = [r for j in a.journals for r in load_jsonl(j) if r.get("status") == "completed" and r.get("schema_version") == 2]
     if not recs:
         raise SystemExit("no completed v2 records")
     rows = []
